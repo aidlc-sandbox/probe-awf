@@ -11,10 +11,10 @@ summary "- image: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$image
 summary "- \`kernel.apparmor_restrict_unprivileged_userns\` on the runner: $(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
 variants=(
   ""
-  "--device /dev/fuse"
-  "--device /dev/fuse --security-opt seccomp=unconfined"
-  "--device /dev/fuse --security-opt seccomp=unconfined --security-opt apparmor=unconfined"
-  "--device /dev/fuse --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined"
+  "--device /dev/fuse --device /dev/net/tun"
+  "--device /dev/fuse --device /dev/net/tun --security-opt seccomp=unconfined"
+  "--device /dev/fuse --device /dev/net/tun --security-opt seccomp=unconfined --security-opt apparmor=unconfined"
+  "--device /dev/fuse --device /dev/net/tun --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined"
 )
 found=""
 for userns in keep 0; do
@@ -25,7 +25,10 @@ fi
 for flags in "${variants[@]}"; do
   docker rm -f aidlc-engine > /dev/null 2>&1
   # shellcheck disable=SC2086
-  docker run -d --name aidlc-engine --user podman $flags "$image" sleep infinity > /dev/null
+  docker run -d --name aidlc-engine --user podman -e CONTAINERS_CONF_OVERRIDE=/home/podman/override.conf $flags "$image" sleep infinity > /dev/null
+  # The image runs its containers in the peer's own namespaces (netns "host"): published ports
+  # would be ignored. Each container gets a private network, pasta's, instead.
+  docker exec aidlc-engine sh -c 'printf "[containers]\nnetns = \"private\"\n" > /home/podman/override.conf'
   if out="$(docker exec aidlc-engine podman run --rm quay.io/podman/hello 2>&1)"; then
     found="yes"
     summary "- flags that work: \`${flags:-none}\` (not privileged: $(docker inspect --format '{{.HostConfig.Privileged}}' aidlc-engine))"
