@@ -18,6 +18,9 @@ jobs:
       - uses: ./.github/actions/prepare
       - name: code-service's allow-list
         run: |
+          mkdir -p /tmp/gh-aw/probe
+          sudo ss -ltnpH | tee /dev/stderr | awk '$4 !~ /^(127\.|\[::1\])/ {n=split($4,a,":"); print a[n]}' | sort -un > /tmp/gh-aw/probe/host-ports
+          echo "- the runner's non-loopback TCP listeners: $(tr '\n' ' ' < /tmp/gh-aw/probe/host-ports)" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/config.sh "$RUNNER_TEMP/awf-service.json" "" lists/code-service.json
           bash scripts/awf.sh "$RUNNER_TEMP/awf-service.json" inside-service-list.sh
       - name: code-app's allow-list
@@ -73,7 +76,8 @@ jobs:
           bash scripts/config.sh "$RUNNER_TEMP/awf-socket.json" "" lists/code-service.json
           bash scripts/awf.sh "$RUNNER_TEMP/awf-socket.json" inside-socket.sh \
             --mount /home/agent-containers/podman.sock:/host/home/agent-containers/podman.sock:rw \
-            --env DOCKER_HOST=unix:///home/agent-containers/podman.sock
+            --env DOCKER_HOST=unix:///home/agent-containers/podman.sock \
+            --env TESTCONTAINERS_HOST_OVERRIDE=172.30.0.1
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -109,6 +113,11 @@ jobs:
             --env TESTCONTAINERS_HOST_OVERRIDE=aidlc-engine \
             --env TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/tmp/podman.sock \
             --env PROBE_MODE="$PROBE_MODE"
+          {
+            echo "- after awf, inside the peer, \`curl 127.0.0.1:18080\`: $(docker exec aidlc-engine curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18080/ 2>&1)"
+            echo "- after awf, the peer's addresses: \`$(docker exec aidlc-engine sh -c 'ip -4 -o addr 2> /dev/null || hostname -I' | tr '\n' ' ' | cut -c1-300)\`"
+            echo "- after awf, the peer's listeners: \`$(docker exec aidlc-engine sh -c 'ss -ltnH 2> /dev/null || cat /proc/net/tcp' | tr '\n' ' ' | cut -c1-400)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
           echo "- networks of the peer after awf: \`$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' aidlc-engine 2>&1)\`" >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

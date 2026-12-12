@@ -56,4 +56,12 @@ summary "- networks of the peer before awf: \`$(docker inspect --format '{{range
 docker exec -d "${proxy_env[@]}" aidlc-engine podman system service --time=0 tcp://0.0.0.0:2375
 docker exec -d aidlc-engine podman system service --time=0 unix:///tmp/podman.sock
 sleep 3
+docker exec aidlc-engine podman run -d --name diag -p 18081:80 docker.io/library/nginx:alpine > /dev/null
+sleep 3
+summary "- before awf, inside the peer, \`curl 127.0.0.1:18081\`: $(docker exec aidlc-engine curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18081/ 2>&1)"
+peer_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' aidlc-engine | awk '{print $1}')"
+summary "- before awf, from the runner, \`curl $peer_ip:18081\`: $(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "http://$peer_ip:18081/" 2>&1)"
+summary "- the peer's listeners: \`$(docker exec aidlc-engine sh -c 'ss -ltnH 2> /dev/null || cat /proc/net/tcp' | tr '\n' ' ' | cut -c1-400)\`"
+summary "- the peer's network command: \`$(docker exec aidlc-engine podman info --format '{{.Host.RootlessNetworkCmd}}' 2>&1)\`"
+docker exec aidlc-engine podman rm -f diag > /dev/null
 docker exec aidlc-engine sh -c 'curl -sS --max-time 5 http://127.0.0.1:2375/version' | head -c 200; echo

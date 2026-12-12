@@ -3,7 +3,7 @@
 # Usage: awf.sh <config> <inside script> [extra awf flags...]
 set -uo pipefail
 config="$1"; inside="$2"; shift 2
-mkdir -p /tmp/gh-aw /tmp/gh-aw/probe
+mkdir -p /tmp/gh-aw /tmp/gh-aw/probe "$HOME/.m2"
 tool_cache_mount=""
 if [ -d "$RUNNER_TOOL_CACHE" ] && [[ "$RUNNER_TOOL_CACHE" != /opt/* ]]; then
   tool_cache_mount="$RUNNER_TOOL_CACHE:$RUNNER_TOOL_CACHE:ro"
@@ -12,7 +12,7 @@ set -x
 awf --config "$config" --container-workdir "$GITHUB_WORKSPACE/work" \
   ${tool_cache_mount:+--mount "$tool_cache_mount"} \
   --tty --env-all --exclude-env ACTIONS_ID_TOKEN_REQUEST_TOKEN --exclude-env ACTIONS_ID_TOKEN_REQUEST_URL \
-  --mount /tmp/gh-aw:/tmp/gh-aw:rw --log-level info --skip-pull "$@" \
+  --mount /tmp/gh-aw:/tmp/gh-aw:rw --mount "$HOME/.m2:$HOME/.m2:rw" --log-level info --skip-pull "$@" \
   -- /bin/bash "$GITHUB_WORKSPACE/scripts/$inside"
 status=$?
 set +x

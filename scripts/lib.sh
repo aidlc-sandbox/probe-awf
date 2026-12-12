@@ -36,7 +36,7 @@ step() {
   echo "::endgroup::"
   record "- **$label**: exit $code"
   record '  ```'
-  grep -E 'BUILD (SUCCESS|FAILURE)|Tests run:.*Fail|ERROR\]|Could not|Connection refused|denied|Cannot connect|Server Version|Version:' "$log" \
+  grep -E '^[0-9]{3}$|Could not resolve|BUILD (SUCCESS|FAILURE)|Tests run:.*Fail|ERROR\]|Could not|Connection refused|denied|Cannot connect|Server Version|Version:' "$log" \
     | grep -v -E '^\[ERROR\] *$' | head -12 | cut -c1-220 | sed 's/^/  /' | tee -a "$results"
   record '  ```'
   return $code
