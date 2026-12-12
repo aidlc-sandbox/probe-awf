@@ -16,6 +16,9 @@ context() {
   record "- java: \`$(java -version 2>&1 | head -1)\`; node: \`$(node --version 2>&1)\`; docker CLI: \`$(command -v docker || echo none)\`"
   record "- \`getent hosts squid-proxy\`: \`$(getent hosts squid-proxy 2>&1 || echo unresolved)\`"
   record "- proxy in \`~/.m2/settings.xml\`: \`$(grep -o -E '<(host|port)>[^<]*</(host|port)>' "$HOME/.m2/settings.xml" 2>&1 | head -2 | tr '\n' ' ')\`"
+  local jdk_cacerts="$JAVA_HOME/lib/security/cacerts"
+  record "- JDK cacerts: \`$(ls -la "$jdk_cacerts" 2>&1)\` -> \`$(readlink -f "$jdk_cacerts")\` ($(stat -L -c %s "$jdk_cacerts" 2>&1) bytes, $(keytool -list -cacerts -storepass changeit 2> /dev/null | grep -c -i 'trustedCertEntry') entries)"
+  record "- \`/etc/ssl/certs/java/cacerts\`: $(stat -L -c %s /etc/ssl/certs/java/cacerts 2>&1) bytes; SSL_CERT_FILE=\`${SSL_CERT_FILE:-}\` with $(grep -c 'BEGIN CERTIFICATE' "${SSL_CERT_FILE:-/dev/null}" 2> /dev/null) certificates"
   record "- \`~/.m2\` readable: $(test -r "$HOME/.m2/repository/com/northwindlending" && echo yes || echo no) (HOME=$HOME)"
 }
 
@@ -44,12 +47,24 @@ step() {
   return $code
 }
 
-# maven <label> <seconds> <args...>: as awf configures it, then, if that fails, with the proxy by IP.
+# maven <label> <seconds> <args...>: as awf configures it; if that fails, with a truststore.
 maven() {
   local label="$1" seconds="$2"; shift 2
   if step "$label" "$seconds" ./mvnw -B -ntp -e "$@"; then return 0; fi
-  cp "$HOME/.m2/settings.xml" /tmp/gh-aw/probe/settings-awf.xml 2> /dev/null
-  local proxy='<host>172.30.0.10</host><port>3128</port><nonProxyHosts>localhost|127.0.0.1|aidlc-engine|172.30.0.1</nonProxyHosts>'
-  printf '<settings><proxies><proxy><id>s</id><active>true</active><protocol>https</protocol>%s</proxy><proxy><id>h</id><active>true</active><protocol>http</protocol>%s</proxy></proxies></settings>\n' "$proxy" "$proxy" > /tmp/gh-aw/probe/settings-proxy.xml
-  step "$label, explicit Maven proxy" "$seconds" ./mvnw -B -ntp -e -s /tmp/gh-aw/probe/settings-proxy.xml "$@"
+  if [ -s /etc/ssl/certs/java/cacerts ]; then
+    MAVEN_OPTS="-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStorePassword=changeit" \
+      step "$label, trustStore /etc/ssl/certs/java/cacerts" "$seconds" ./mvnw -B -ntp -e "$@" && return 0
+  fi
+  local store=/tmp/gh-aw/probe/truststore.p12
+  if [ ! -s "$store" ]; then
+    rm -rf /tmp/gh-aw/probe/ca && mkdir -p /tmp/gh-aw/probe/ca
+    csplit -s -z -f /tmp/gh-aw/probe/ca/c- "$SSL_CERT_FILE" '/-----BEGIN CERTIFICATE-----/' '{*}'
+    for c in /tmp/gh-aw/probe/ca/c-*; do
+      grep -q 'BEGIN CERTIFICATE' "$c" || continue
+      keytool -importcert -noprompt -storetype PKCS12 -keystore "$store" -storepass changeit -alias "$(basename "$c")" -file "$c" > /dev/null 2>&1
+    done
+    record "- a PKCS12 truststore from awf's PEM bundle: $(keytool -list -keystore "$store" -storepass changeit 2> /dev/null | grep -c -i trustedCertEntry) entries"
+  fi
+  MAVEN_OPTS="-Djavax.net.ssl.trustStore=$store -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit" \
+    step "$label, trustStore from awf's PEM bundle" "$seconds" ./mvnw -B -ntp -e "$@"
 }
