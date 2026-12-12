@@ -14,6 +14,8 @@ context() {
   record "- HTTPS_PROXY=\`${HTTPS_PROXY:-}\` NO_PROXY=\`${NO_PROXY:-}\` DOCKER_HOST=\`${DOCKER_HOST:-}\`"
   record "- JAVA_TOOL_OPTIONS=\`${JAVA_TOOL_OPTIONS:-}\` MAVEN_OPTS=\`${MAVEN_OPTS:-}\`"
   record "- java: \`$(java -version 2>&1 | head -1)\`; node: \`$(node --version 2>&1)\`; docker CLI: \`$(command -v docker || echo none)\`"
+  record "- \`getent hosts squid-proxy\`: \`$(getent hosts squid-proxy 2>&1 || echo unresolved)\`"
+  record "- proxy in \`~/.m2/settings.xml\`: \`$(grep -o '<host>[^<]*</host>' "$HOME/.m2/settings.xml" 2>&1 | head -1)\`"
   record "- \`~/.m2\` readable: $(test -r "$HOME/.m2/repository/com/northwindlending" && echo yes || echo no) (HOME=$HOME)"
 }
 
@@ -36,8 +38,17 @@ step() {
   echo "::endgroup::"
   record "- **$label**: exit $code"
   record '  ```'
-  grep -E '^[0-9]{3}$|Could not resolve|BUILD (SUCCESS|FAILURE)|Tests run:.*Fail|ERROR\]|Could not|Connection refused|denied|Cannot connect|Server Version|Version:' "$log" \
+  grep -E 'Caused by|UnknownHost|^[0-9]{3}$|Could not resolve|BUILD (SUCCESS|FAILURE)|Tests run:.*Fail|ERROR\]|Could not|Connection refused|denied|Cannot connect|Server Version|Version:' "$log" \
     | grep -v -E '^\[ERROR\] *$' | head -12 | cut -c1-220 | sed 's/^/  /' | tee -a "$results"
   record '  ```'
   return $code
+}
+
+# maven <label> <seconds> <args...>: as awf configures it, then, if that fails, with the proxy by IP.
+maven() {
+  local label="$1" seconds="$2"; shift 2
+  if step "$label" "$seconds" ./mvnw -B -ntp -e "$@"; then return 0; fi
+  sed 's/squid-proxy/172.30.0.10/g' "$HOME/.m2/settings.xml" > /tmp/gh-aw/probe/settings-ip.xml
+  JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS//squid-proxy/172.30.0.10}" \
+    step "$label, proxy by IP" "$seconds" ./mvnw -B -ntp -e -s /tmp/gh-aw/probe/settings-ip.xml "$@"
 }

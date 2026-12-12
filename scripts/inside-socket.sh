@@ -14,6 +14,6 @@ done
 out="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "http://172.30.0.1:18080/" 2>&1)"
 record "- \`curl http://172.30.0.1:18080/\` through the proxy: exit $?, \`$(echo "$out" | cut -c1-160)\`"
 step "egress of a container the engine starts: curl https://example.com" 300 docker run --rm docker.io/curlimages/curl:8.11.1 -sS -o /dev/null -w '%{http_code}\n' --max-time 20 https://example.com/
-step "./mvnw -B -ntp verify (Dev Services on the socket)" 900 ./mvnw -B -ntp verify
+maven "./mvnw verify (Dev Services on the socket)" 1200 verify
 docker rm -f web > /dev/null 2>&1
 exit 0

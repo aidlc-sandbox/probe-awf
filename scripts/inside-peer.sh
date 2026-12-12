@@ -13,7 +13,7 @@ sleep 5
 out="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 http://aidlc-engine:18080/ 2>&1)"
 record "- \`curl --noproxy '*' http://aidlc-engine:18080/\` (raw TCP to a published port): exit $?, \`$(echo "$out" | cut -c1-160)\`"
 record "- \`docker port web\`: \`$(docker port web 2>&1 | tr '\\n' ' ')\`"
-if ! step "./mvnw -B -ntp verify (Dev Services on the peer, Ryuk on)" 1500 ./mvnw -B -ntp verify; then
-  TESTCONTAINERS_RYUK_DISABLED=true step "./mvnw -B -ntp verify (Dev Services on the peer, Ryuk off)" 1500 ./mvnw -B -ntp verify
+if ! maven "./mvnw verify (Dev Services on the peer, Ryuk on)" 1200 verify; then
+  TESTCONTAINERS_RYUK_DISABLED=true maven "./mvnw verify (Dev Services on the peer, Ryuk off)" 1200 verify
 fi
 exit 0
