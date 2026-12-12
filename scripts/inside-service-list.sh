@@ -12,4 +12,9 @@ for port in $(cat /tmp/gh-aw/probe/host-ports 2> /dev/null); do
   record "- raw TCP from the agent to the runner's listener 172.30.0.1:$port: exit $?"
 done
 maven "./mvnw verify -DskipTests (dependencies through the proxy)" 1200 -DskipTests verify
+./mvnw -B -ntp -X -DskipTests validate > /tmp/gh-aw/probe/maven-debug.log 2>&1
+record "- \`./mvnw -X validate\`: exit $?; the first errors:"
+record '  ```'
+grep -n -i -E 'exception|error|failed|could not|status code|denied' /tmp/gh-aw/probe/maven-debug.log | grep -v -E 'DEBUG.*(Imported|Populating|Excluded|Included)' | head -25 | cut -c1-300 | sed 's/^/  /' | tee -a "$results"
+record '  ```' 
 exit 0
