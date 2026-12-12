@@ -1,0 +1,119 @@
+name: probe
+# Ticket 14 of the map sandbox-before-production of aidlc-sandbox/aidlc: the firewall of gh-aw
+# (awf v0.29.11, as gh-aw v1.2.2 pins it) run on its own, with no engine key and no secret.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  allow-list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - name: code-service's allow-list
+        run: |
+          bash scripts/config.sh "$RUNNER_TEMP/awf-service.json" "" lists/code-service.json
+          bash scripts/awf.sh "$RUNNER_TEMP/awf-service.json" inside-service-list.sh
+      - name: code-app's allow-list
+        run: |
+          bash scripts/config.sh "$RUNNER_TEMP/awf-app.json" "" lists/code-app.json
+          bash scripts/awf.sh "$RUNNER_TEMP/awf-app.json" inside-app-list.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firewall-allow-list
+          path: /tmp/gh-aw/probe/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  socket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      # As agent.yml starts it, except that DOCKER_HOST is not written to GITHUB_ENV.
+      - name: Start the container engine of the Agent's build
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          user=agent-containers
+          home="/home/$user"
+          socket="$home/podman.sock"
+          sudo useradd --no-create-home --home-dir "$home" --shell /usr/sbin/nologin "$user"
+          runtime="/run/user/$(id -u "$user")"
+          sudo install -d -o "$user" -g "$user" -m 711 "$home"
+          sudo install -d -o "$user" -g "$user" -m 700 "$runtime" "$home/.config" "$home/.config/containers"
+          printf '[containers]\nlog_driver = "k8s-file"\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
+            | sudo -u "$user" tee "$home/.config/containers/containers.conf" > /dev/null
+          sudo systemd-run --quiet --unit="$user" --uid="$user" --gid="$user" \
+            --property=ProtectSystem=strict --property=PrivateTmp=yes --property=ReadWritePaths="$home $runtime" \
+            --setenv=HOME="$home" --setenv=XDG_RUNTIME_DIR="$runtime" --working-directory="$home" \
+            podman system service --time=0 "unix://$socket"
+          version=""
+          for _ in $(seq 1 30); do
+            if sudo test -S "$socket"; then
+              sudo chmod 666 "$socket"
+              if version="$(DOCKER_HOST="unix://$socket" docker version --format '{{.Server.Version}}' 2> /dev/null)"; then break; fi
+            fi
+            sleep 1
+          done
+          echo "### Engine on the runner" >> "$GITHUB_STEP_SUMMARY"
+          echo "- rootless Podman $version at unix://$socket" >> "$GITHUB_STEP_SUMMARY"
+      - name: Socket route
+        run: |
+          bash scripts/config.sh "$RUNNER_TEMP/awf-socket.json" "" lists/code-service.json
+          bash scripts/awf.sh "$RUNNER_TEMP/awf-socket.json" inside-socket.sh \
+            --mount /home/agent-containers/podman.sock:/host/home/agent-containers/podman.sock:rw \
+            --env DOCKER_HOST=unix:///home/agent-containers/podman.sock
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firewall-socket
+          path: /tmp/gh-aw/probe/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  peer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [open, confined]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - name: Start the engine as a peer container (route A)
+        run: bash scripts/start-peer.sh "${{ matrix.mode }}"
+      - name: Peer route
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: |
+          lists=(lists/code-service.json)
+          # Confined, the engine's pulls go through Squid: the containers ecosystem is allowed.
+          if [ "$PROBE_MODE" = confined ]; then lists+=(lists/containers.json); fi
+          bash scripts/config.sh "$RUNNER_TEMP/awf-peer.json" aidlc-engine "${lists[@]}"
+          bash scripts/awf.sh "$RUNNER_TEMP/awf-peer.json" inside-peer.sh \
+            --env DOCKER_HOST=tcp://aidlc-engine:2375 \
+            --env TESTCONTAINERS_HOST_OVERRIDE=aidlc-engine \
+            --env TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/tmp/podman.sock \
+            --env PROBE_MODE="$PROBE_MODE"
+          echo "- networks of the peer after awf: \`$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' aidlc-engine 2>&1)\`" >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firewall-peer-${{ matrix.mode }}
+          path: /tmp/gh-aw/probe/
+          include-hidden-files: true
+          if-no-files-found: warn

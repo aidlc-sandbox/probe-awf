@@ -1,0 +1,77 @@
+name: prepare
+description: >-
+  Check out the Target, build the Devkit libraries, and install awf and its images the way the
+  pinned lock file of code-service does (gh-aw v1.2.2, awf v0.29.11).
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: aidlc-sandbox/probe-79
+        ref: target
+        path: work
+        persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: aidlc-sandbox/aidlc
+        sparse-checkout: product
+        path: home
+        persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: aidlc-sandbox/reference
+        ref: v0.6.0
+        path: reference
+        persist-credentials: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: 21
+    - name: Build and install the Devkit libraries locally
+      shell: bash
+      run: |
+        set -euo pipefail
+        (cd home && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+        node home/product/scripts/devkit.ts libraries reference | while read -r library; do
+          (cd "reference/$library" && ./mvnw -B -ntp -q install -DskipTests)
+        done
+        rm -rf home reference
+    - name: Setup Scripts (gh-aw's setup action, outside a compiled workflow)
+      id: setup
+      continue-on-error: true
+      uses: github/gh-aw-actions/setup@53d0749e19424a918acd82b4d140264ce48f2f14 # v1.2.2
+      with:
+        destination: ${{ runner.temp }}/gh-aw/actions
+        job-name: ${{ github.job }}
+    - name: Install AWF binary (as the lock does)
+      if: steps.setup.outcome == 'success'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_HOST: github.com
+      run: bash "${RUNNER_TEMP}/gh-aw/actions/install_awf_binary.sh" v0.29.11 --rootless
+    - name: Install AWF binary (fallback, the firewall's own action)
+      if: steps.setup.outcome != 'success'
+      uses: github/gh-aw-firewall@d9272015d8523b4c9cf3b00ce26b507046cbf1a3 # v0.29.11
+      with:
+        version: v0.29.11
+    - name: Download container images (as the lock does)
+      shell: bash
+      run: |
+        set -euo pipefail
+        images="ghcr.io/github/gh-aw-firewall/agent:0.29.11@sha256:8774a73c351395b41d2ad0af4ddb4689007c67de3cd08bd9f43bb8a0e300690e ghcr.io/github/gh-aw-firewall/api-proxy:0.29.11@sha256:88d2d0e315a504d93fd4fb8847fd0f6b7f4469f41a6fc6047b3dc9654c56ab2c ghcr.io/github/gh-aw-firewall/squid:0.29.11@sha256:861739ecf924dd2db5e5fb652db2ad82aaafd1615623297ddabc8f41a36b2847"
+        if [ -f "${RUNNER_TEMP}/gh-aw/actions/download_docker_images.sh" ]; then
+          bash "${RUNNER_TEMP}/gh-aw/actions/download_docker_images.sh" $images
+        else
+          for image in $images; do docker pull -q "$image"; done
+        fi
+        awf --version
+        {
+          echo "### Setup"
+          echo "- gh-aw setup action outside a compiled workflow: ${{ steps.setup.outcome }}"
+          echo "- awf: $(awf --version 2>&1 | head -1)"
+        } >> "$GITHUB_STEP_SUMMARY"

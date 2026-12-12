@@ -1,0 +1,13 @@
+[
+ "ghcr.io",
+ "registry.hub.docker.com",
+ "*.docker.io",
+ "*.docker.com",
+ "production.cloudflare.docker.com",
+ "dl.k8s.io",
+ "pkgs.k8s.io",
+ "quay.io",
+ "mcr.microsoft.com",
+ "gcr.io",
+ "auth.docker.io"
+]
