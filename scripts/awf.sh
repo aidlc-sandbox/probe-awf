@@ -4,6 +4,10 @@
 set -uo pipefail
 config="$1"; inside="$2"; shift 2
 mkdir -p /tmp/gh-aw /tmp/gh-aw/probe "$HOME/.m2"
+if [ -f "$HOME/.m2/settings.xml" ] && grep -q '<id>github</id>' "$HOME/.m2/settings.xml"; then
+  echo "- setup-java's \`~/.m2/settings.xml\` removed before awf, so that awf writes its Maven proxy" >> "$GITHUB_STEP_SUMMARY"
+  rm "$HOME/.m2/settings.xml"
+fi
 tool_cache_mount=""
 if [ -d "$RUNNER_TOOL_CACHE" ] && [[ "$RUNNER_TOOL_CACHE" != /opt/* ]]; then
   tool_cache_mount="$RUNNER_TOOL_CACHE:$RUNNER_TOOL_CACHE:ro"

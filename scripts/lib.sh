@@ -15,7 +15,7 @@ context() {
   record "- JAVA_TOOL_OPTIONS=\`${JAVA_TOOL_OPTIONS:-}\` MAVEN_OPTS=\`${MAVEN_OPTS:-}\`"
   record "- java: \`$(java -version 2>&1 | head -1)\`; node: \`$(node --version 2>&1)\`; docker CLI: \`$(command -v docker || echo none)\`"
   record "- \`getent hosts squid-proxy\`: \`$(getent hosts squid-proxy 2>&1 || echo unresolved)\`"
-  record "- proxy in \`~/.m2/settings.xml\`: \`$(grep -o '<host>[^<]*</host>' "$HOME/.m2/settings.xml" 2>&1 | head -1)\`"
+  record "- proxy in \`~/.m2/settings.xml\`: \`$(grep -o -E '<(host|port)>[^<]*</(host|port)>' "$HOME/.m2/settings.xml" 2>&1 | head -2 | tr '\n' ' ')\`"
   record "- \`~/.m2\` readable: $(test -r "$HOME/.m2/repository/com/northwindlending" && echo yes || echo no) (HOME=$HOME)"
 }
 
@@ -48,7 +48,8 @@ step() {
 maven() {
   local label="$1" seconds="$2"; shift 2
   if step "$label" "$seconds" ./mvnw -B -ntp -e "$@"; then return 0; fi
-  sed 's/squid-proxy/172.30.0.10/g' "$HOME/.m2/settings.xml" > /tmp/gh-aw/probe/settings-ip.xml
-  JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS//squid-proxy/172.30.0.10}" \
-    step "$label, proxy by IP" "$seconds" ./mvnw -B -ntp -e -s /tmp/gh-aw/probe/settings-ip.xml "$@"
+  cp "$HOME/.m2/settings.xml" /tmp/gh-aw/probe/settings-awf.xml 2> /dev/null
+  local proxy='<host>172.30.0.10</host><port>3128</port><nonProxyHosts>localhost|127.0.0.1|aidlc-engine|172.30.0.1</nonProxyHosts>'
+  printf '<settings><proxies><proxy><id>s</id><active>true</active><protocol>https</protocol>%s</proxy><proxy><id>h</id><active>true</active><protocol>http</protocol>%s</proxy></proxies></settings>\n' "$proxy" "$proxy" > /tmp/gh-aw/probe/settings-proxy.xml
+  step "$label, explicit Maven proxy" "$seconds" ./mvnw -B -ntp -e -s /tmp/gh-aw/probe/settings-proxy.xml "$@"
 }
