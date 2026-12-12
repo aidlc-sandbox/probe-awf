@@ -117,7 +117,7 @@ jobs:
             echo "- after awf, inside the peer, \`curl 127.0.0.1:18080\`: $(docker exec aidlc-engine curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18080/ 2>&1)"
             echo "- after awf, the peer's addresses: \`$(docker exec aidlc-engine sh -c 'ip -4 -o addr 2> /dev/null || hostname -I' | tr '\n' ' ' | cut -c1-300)\`"
             echo "- after awf, the peer's listeners: \`$(docker exec aidlc-engine sh -c 'ss -ltnH 2> /dev/null || cat /proc/net/tcp' | tr '\n' ' ' | cut -c1-400)\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "- networks of the peer after awf: \`$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' aidlc-engine 2>&1)\`" >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

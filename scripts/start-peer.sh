@@ -28,7 +28,7 @@ for flags in "${variants[@]}"; do
   docker run -d --name aidlc-engine --user podman -e CONTAINERS_CONF_OVERRIDE=/home/podman/override.conf $flags "$image" sleep infinity > /dev/null
   # The image runs its containers in the peer's own namespaces (netns "host"): published ports
   # would be ignored. Each container gets a private network, pasta's, instead.
-  docker exec aidlc-engine sh -c 'printf "[containers]\nnetns = \"private\"\n" > /home/podman/override.conf'
+  docker exec aidlc-engine sh -c 'printf "[containers]\nnetns = \"bridge\"\n" > /home/podman/override.conf'
   if out="$(docker exec aidlc-engine podman run --rm quay.io/podman/hello 2>&1)"; then
     found="yes"
     summary "- flags that work: \`${flags:-none}\` (not privileged: $(docker inspect --format '{{.HostConfig.Privileged}}' aidlc-engine))"

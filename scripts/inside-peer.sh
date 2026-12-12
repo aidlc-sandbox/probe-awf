@@ -12,6 +12,10 @@ step "docker run -d -p 18080:80 nginx" 300 docker run -d --name web -p 18080:80 
 sleep 5
 out="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 http://aidlc-engine:18080/ 2>&1)"
 record "- \`curl --noproxy '*' http://aidlc-engine:18080/\` (raw TCP to a published port): exit $?, \`$(echo "$out" | cut -c1-160)\`"
+step "docker run -d -p 18083:80 --network pasta nginx" 120 docker run -d --name web-pasta --network pasta -p 18083:80 docker.io/library/nginx:alpine
+sleep 5
+out="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 http://aidlc-engine:18083/ 2>&1)"
+record "- \`curl --noproxy '*' http://aidlc-engine:18083/\` (pasta's published port): exit $?, \`$(echo "$out" | cut -c1-160)\`"
 record "- \`docker port web\`: \`$(docker port web 2>&1 | tr '\\n' ' ')\`"
 if ! maven "./mvnw verify (Dev Services on the peer, Ryuk on)" 1200 verify; then
   TESTCONTAINERS_RYUK_DISABLED=true maven "./mvnw verify (Dev Services on the peer, Ryuk off)" 1200 verify
