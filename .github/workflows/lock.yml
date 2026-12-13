@@ -1,7 +1,7 @@
 name: lock
 # Ticket 08 of wave-0-sandbox of aidlc-sandbox/aidlc: a service's build inside awf with the
 # regenerated lock's own fixes, read from the lock file at the given ref: setup-java's
-# overwrite-settings, the cacerts step, the ~/.m2 mount. No settings.xml is removed and no
+# settings-path, the cacerts step, the ~/.m2 mount. No settings.xml is removed and no
 # truststore is built: what the lock does alone must reach BUILD SUCCESS through Squid.
 on:
   workflow_dispatch:
@@ -28,16 +28,22 @@ jobs:
           path: lock
           persist-credentials: false
       - name: The lock's setup-java inputs
+        id: java
         run: |
           set -euo pipefail
           lock=lock/.github/workflows/aidlc-agent-code-service.lock.yml
           inputs="$(yq -o=json -I=0 '.jobs.agent.steps[] | select(.uses == "actions/setup-java@*") | .with' "$lock")"
           echo "### The lock at ${{ inputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- setup-java: \`$inputs\`" >> "$GITHUB_STEP_SUMMARY"
-          test "$(yq '.jobs.agent.steps[] | select(.uses == "actions/setup-java@*") | .with.overwrite-settings' "$lock")" = false
+          path="$(yq '.jobs.agent.steps[] | select(.uses == "actions/setup-java@*") | .with.settings-path' "$lock")"
+          test "$path" != null
+          # The lock's expression, split so that Actions does not evaluate it in this script.
+          expression='$''{{ runner.temp }}'
+          echo "settings_path=${path//"$expression"/$RUNNER_TEMP}" >> "$GITHUB_OUTPUT"
+          echo "- settings-path on this runner: \`${path//"$expression"/$RUNNER_TEMP}\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/prepare
         with:
-          overwrite-settings: 'false'
+          settings-path: ${{ steps.java.outputs.settings_path }}
       - name: The lock's cacerts step and mount
         run: |
           set -euo pipefail

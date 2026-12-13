@@ -3,9 +3,9 @@ description: >-
   Check out the Target, build the Devkit libraries, and install awf and its images the way the
   pinned lock file of code-service does (gh-aw v1.2.2, awf v0.29.11).
 inputs:
-  overwrite-settings:
-    description: setup-java's input; the regenerated lock of aidlc ticket 08 sets it to false
-    default: 'true'
+  settings-path:
+    description: setup-java's input, as the regenerated lock of aidlc ticket 08 sets it; empty for ~/.m2
+    default: ''
 runs:
   using: composite
   steps:
@@ -35,7 +35,7 @@ runs:
       with:
         distribution: temurin
         java-version: 21
-        overwrite-settings: ${{ inputs.overwrite-settings }}
+        settings-path: ${{ inputs.settings-path }}
     - name: Build and install the Devkit libraries locally
       shell: bash
       run: |
