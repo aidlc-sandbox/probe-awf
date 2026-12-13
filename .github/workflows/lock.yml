@@ -1,0 +1,69 @@
+name: lock
+# Ticket 08 of wave-0-sandbox of aidlc-sandbox/aidlc: a service's build inside awf with the
+# regenerated lock's own fixes, read from the lock file at the given ref: setup-java's
+# overwrite-settings, the cacerts step, the ~/.m2 mount. No settings.xml is removed and no
+# truststore is built: what the lock does alone must reach BUILD SUCCESS through Squid.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit of aidlc-sandbox/aidlc whose code-service lock is probed
+        required: true
+permissions:
+  contents: read
+jobs:
+  service-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: aidlc-sandbox/aidlc
+          ref: ${{ inputs.ref }}
+          sparse-checkout: .github/workflows/aidlc-agent-code-service.lock.yml
+          sparse-checkout-cone-mode: false
+          path: lock
+          persist-credentials: false
+      - name: The lock's setup-java inputs
+        run: |
+          set -euo pipefail
+          lock=lock/.github/workflows/aidlc-agent-code-service.lock.yml
+          inputs="$(yq -o=json -I=0 '.jobs.agent.steps[] | select(.uses == "actions/setup-java@*") | .with' "$lock")"
+          echo "### The lock at ${{ inputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- setup-java: \`$inputs\`" >> "$GITHUB_STEP_SUMMARY"
+          test "$(yq '.jobs.agent.steps[] | select(.uses == "actions/setup-java@*") | .with.overwrite-settings' "$lock")" = false
+      - uses: ./.github/actions/prepare
+        with:
+          overwrite-settings: 'false'
+      - name: The lock's cacerts step and mount
+        run: |
+          set -euo pipefail
+          lock=lock/.github/workflows/aidlc-agent-code-service.lock.yml
+          yq '.jobs.agent.steps[] | select(.run == "*cacerts*") | .run' "$lock" > "$RUNNER_TEMP/cacerts.sh"
+          test -s "$RUNNER_TEMP/cacerts.sh"
+          cacerts="$JAVA_HOME/lib/security/cacerts"
+          echo "- cacerts before: \`$(ls -la "$cacerts")\`" >> "$GITHUB_STEP_SUMMARY"
+          bash "$RUNNER_TEMP/cacerts.sh"
+          echo "- cacerts after the lock's step: \`$(ls -la "$cacerts")\`" >> "$GITHUB_STEP_SUMMARY"
+          mounts="$(grep -o -- '--mount /home/runner/[^ ]*' "$lock" | sort -u)"
+          test -n "$mounts"
+          echo "- mounts of the lock's awf under the runner's home: \`$(echo $mounts)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "$mounts" | awk '{print $2}' > "$RUNNER_TEMP/mounts"
+          echo "- \`~/.m2/settings.xml\` before awf: $(test -f "$HOME/.m2/settings.xml" && echo present || echo absent)" >> "$GITHUB_STEP_SUMMARY"
+      - name: code-service's build inside awf, as the lock runs it
+        run: |
+          set -euo pipefail
+          bash scripts/config.sh "$RUNNER_TEMP/awf-service.json" "" lists/code-service.json
+          args=()
+          while read -r mount; do args+=(--mount "$mount"); done < "$RUNNER_TEMP/mounts"
+          bash scripts/awf-lock.sh "$RUNNER_TEMP/awf-service.json" inside-service-build.sh "${args[@]}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firewall-service-build
+          path: /tmp/gh-aw/probe/
+          include-hidden-files: true
+          if-no-files-found: warn
